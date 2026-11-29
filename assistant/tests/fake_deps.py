@@ -23,8 +23,11 @@ NO_EVENTS = b'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//always-on-assistant//t
 OWNER_TZ = ZoneInfo('America/Los_Angeles')
 
 
-def make_deps(calendar: bytes = NO_EVENTS, imap: FakeIMAP | None = None, tz: tzinfo = OWNER_TZ) -> bot.Deps:
-    """The calendar is only served at CALENDAR_URL. `tz` is used once Deps has a `tz` field (2b, part 2)."""
+def make_deps(
+    calendar: bytes = NO_EVENTS, imap: FakeIMAP | None = None, tz: tzinfo = OWNER_TZ, web_search: bool = True
+) -> bot.Deps:
+    """The calendar is only served at CALENDAR_URL. `tz` is used once Deps has a `tz` field (2b, part 2),
+    `web_search` once it has a `web_search` field (2c, part 2)."""
 
     def serve(request: httpx.Request) -> httpx.Response:
         if str(request.url) != CALENDAR_URL:
@@ -33,7 +36,8 @@ def make_deps(calendar: bytes = NO_EVENTS, imap: FakeIMAP | None = None, tz: tzi
 
     http = httpx.AsyncClient(transport=httpx.MockTransport(serve))
     mailbox = bot.Mailbox('imap.fake', OWNER, PASSWORD, FOLDER, connect=(imap or FakeIMAP([])).connect)
-    extra = {'tz': tz} if 'tz' in {f.name for f in dataclasses.fields(bot.Deps)} else {}
+    fields = {f.name for f in dataclasses.fields(bot.Deps)}
+    extra = {name: value for name, value in (('tz', tz), ('web_search', web_search)) if name in fields}
     return bot.Deps(http=http, calendar_url=CALENDAR_URL, mailbox=mailbox, **extra)
 
 

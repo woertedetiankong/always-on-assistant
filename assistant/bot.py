@@ -1,4 +1,4 @@
-"""The assistant after episode 2b, with the solutions of the 1a, 1b, 2a and 2b assignments."""
+"""The assistant as episode 2c ends: it can search the web. Includes the solutions of the 1a to 2b assignments."""
 
 import asyncio
 import email
@@ -18,6 +18,7 @@ import icalendar
 import recurring_ical_events
 from pydantic import BaseModel, StringConstraints, field_validator
 from pydantic_ai import Agent, ModelRetry, RunContext
+from pydantic_ai.capabilities import WebSearch
 
 
 class Reply(BaseModel):
@@ -121,6 +122,7 @@ agent = Agent(
     deps_type=Deps,
     output_type=Reply,
     instructions='You are a personal assistant. Decide what the message is, and write a short reply.',
+    capabilities=[WebSearch()],  # Google runs the search; our code runs nothing for it
 )
 
 

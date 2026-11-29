@@ -26,6 +26,7 @@ Telegram, so they need no API key and no token. On `main` they all pass: `main` 
 | 1b | Put it on Telegram | `git checkout ep01b-start` | [assignments/ep01b.md](assignments/ep01b.md) | `tests/test_ep01b.py` | 6 pass, 5 fail |
 | 2a | Read the calendar: the first tool | `git checkout ep02a-start` | [assignments/ep02a.md](assignments/ep02a.md) | `tests/test_ep02a.py` | 4 pass, 7 fail |
 | 2b | Read email: what a tool needs | `git checkout ep02b-start` | [assignments/ep02b.md](assignments/ep02b.md) | `tests/test_ep02b.py` | 7 pass, 9 fail |
+| 2c | Search the web | `git checkout ep02c-start` | [assignments/ep02c.md](assignments/ep02c.md) | `tests/test_ep02c.py` | 5 pass, 7 fail |
 
 `main` is the assistant as it stands after the latest episode, with every published assignment solved: it is
 the product, and the place to read a solution once you have tried. To do an assignment, check out the episode's
@@ -46,6 +47,7 @@ IMAP_USER=...             # your email address
 IMAP_PASSWORD=...         # an app password (Gmail: myaccount.google.com/apppasswords): a secret
 IMAP_FOLDER=...           # the one label the bot reads, read-only, e.g. assistant-demo
 TIME_ZONE=...             # your time zone, e.g. America/Los_Angeles, after the 2b assignment
+WEB_SEARCH=on             # optional, after the 2c assignment: off sends no question to Google Search
 ```
 
 ```sh
