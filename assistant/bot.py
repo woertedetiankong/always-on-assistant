@@ -1,4 +1,4 @@
-"""The assistant as episode 2c ends: it can search the web. Includes the solutions of the 1a to 2b assignments."""
+"""The assistant after episode 2c, with the solutions of the 1a, 1b, 2a, 2b and 2c assignments."""
 
 import asyncio
 import email
@@ -17,8 +17,9 @@ import httpx
 import icalendar
 import recurring_ical_events
 from pydantic import BaseModel, StringConstraints, field_validator
-from pydantic_ai import Agent, ModelRetry, RunContext
+from pydantic_ai import Agent, ModelRetry, RunContext, WebSearchTool
 from pydantic_ai.capabilities import WebSearch
+from pydantic_ai.messages import ModelMessage, ModelResponse, NativeToolCallPart
 
 
 class Reply(BaseModel):
@@ -115,6 +116,12 @@ class Deps:
     calendar_url: str
     mailbox: Mailbox
     tz: ZoneInfo  # the owner's time zone, not the machine's
+    web_search: bool = True  # WEB_SEARCH=off turns it off
+
+
+def web_search_tool(ctx: RunContext[Deps]) -> WebSearchTool | None:
+    """Asked before every model request: the search, unless the owner turned it off. None leaves it out."""
+    return WebSearchTool() if ctx.deps.web_search else None
 
 
 agent = Agent(
@@ -122,8 +129,22 @@ agent = Agent(
     deps_type=Deps,
     output_type=Reply,
     instructions='You are a personal assistant. Decide what the message is, and write a short reply.',
-    capabilities=[WebSearch()],  # Google runs the search; our code runs nothing for it
+    capabilities=[WebSearch(native=web_search_tool)],  # Google runs the search; our code runs nothing for it
 )
+
+
+def searches(messages: list[ModelMessage]) -> list[str]:
+    """What the run searched the web for, in order, each query once. Read from the record of the search."""
+    found: list[str] = []
+    for message in messages:
+        if not isinstance(message, ModelResponse):
+            continue
+        for part in message.parts:
+            if isinstance(part, NativeToolCallPart) and part.tool_name == WebSearchTool.kind:
+                for query in part.args_as_dict().get('queries', []):
+                    if query not in found:
+                        found.append(query)
+    return found
 
 
 @agent.instructions
@@ -271,6 +292,8 @@ async def poll_once(telegram: httpx.AsyncClient, offset: int, deps: Deps) -> int
         try:
             result = await agent.run(message.text, deps=deps)
             text = result.output.text
+            if found := searches(result.new_messages()):
+                text += '\n\nSearched: ' + '; '.join(found)
         except Exception as error:
             # Only the type: an error's text can hold a request address, and so a token.
             print(f'run failed: {type(error).__name__}')
@@ -284,8 +307,11 @@ async def main() -> None:
     calendar_url = os.environ['CALENDAR_ICS_URL']
     tz = ZoneInfo(os.environ['TIME_ZONE'])  # such as America/Los_Angeles
     mailbox = Mailbox(os.environ['IMAP_HOST'], os.environ['IMAP_USER'], os.environ['IMAP_PASSWORD'], os.environ['IMAP_FOLDER'])
+    web_search = os.environ.get('WEB_SEARCH', 'on')
+    if web_search not in ('on', 'off'):
+        raise ValueError(f'WEB_SEARCH must be on or off, not {web_search!r}')
     async with httpx.AsyncClient(base_url=url, timeout=40) as telegram, httpx.AsyncClient(timeout=20) as http:
-        deps = Deps(http=http, calendar_url=calendar_url, mailbox=mailbox, tz=tz)
+        deps = Deps(http=http, calendar_url=calendar_url, mailbox=mailbox, tz=tz, web_search=web_search == 'on')
         offset = 0
         while True:
             offset = await poll_once(telegram, offset, deps)
