@@ -1,0 +1,28 @@
+# One bot, one container, on your own machine or server.
+#
+# The settings (the bot token, the model key, the calendar address, the mail password) live in one file
+# that you keep outside this repository and outside the image:
+#
+#   cp assistant.env.example ~/assistant.env      # fill it in
+#   chmod 600 ~/assistant.env
+#   ASSISTANT_ENV=~/assistant.env docker compose up -d --build
+#   docker compose logs -f
+#
+# For a model from another vendor, also set EXTRAS="--extra openai" (or anthropic) and MODEL in the file.
+services:
+  assistant:
+    build:
+      context: .
+      args:
+        EXTRAS: ${EXTRAS:-}
+    env_file:
+      - ${ASSISTANT_ENV:?set ASSISTANT_ENV to the path of your settings file}
+    restart: unless-stopped
+    # The bot keeps nothing on disk yet (a database arrives with episode 3b), so the container may not write at all.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true

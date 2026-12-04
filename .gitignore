@@ -3,5 +3,6 @@
 __pycache__/
 .pytest_cache/
 .DS_Store
+assistant/evals/results/
 # written by the 1a demo script
 episodes/*/data/*.json

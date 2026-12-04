@@ -46,6 +46,7 @@ IMAP_PASSWORD=...         # 应用专用密码（Gmail：myaccount.google.com/ap
 IMAP_FOLDER=...           # 机器人只读的那一个标签，比如 assistant-demo
 TIME_ZONE=...             # 你的时区，比如 America/Los_Angeles，做完 2b 的作业之后需要
 WEB_SEARCH=on             # 可选，做完 2c 的作业之后：off 时不把任何问题发给 Google 搜索
+MODEL=...                 # 可选：换一个模型，写成 provider:name；不设就是 google:gemini-3.8-flash
 ```
 
 ```sh
@@ -58,6 +59,14 @@ agent 第一次运行时，Pydantic AI 会在机器人自己的输出上面打�
 
 不要没看过就把机器人的报错贴到公开的地方：httpx 的报错信息会打印完整的请求地址，地址里就有你的 token。
 token 万一泄露，给 @BotFather 发 `/revoke`。
+
+### 换一个模型，或者放进容器
+
+视频和测试用的都是 Gemini。想换别的模型：先装那家厂商的包（`uv sync --extra openai` 或 `--extra anthropic`），
+设好它的 key 和 `MODEL`，然后先测一遍：`uv run --env-file .env python evals/check_model.py` 会在替身数据上跑
+十二个关键任务，打印通过率、耗时、token 和花费。如果这个模型自己不能上网搜索，机器人启动时会关掉搜索并告诉你。
+`Dockerfile` 和 `compose.yaml` 可以把机器人放进容器里跑，配置放在镜像之外的一个文件里（见 `compose.yaml` 开头）。
+这些还没有对应的视频。
 
 ## 源码
 

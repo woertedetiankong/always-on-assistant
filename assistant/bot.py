@@ -1,4 +1,7 @@
-"""The assistant after episode 2c, with the solutions of the 1a, 1b, 2a, 2b and 2c assignments."""
+"""The assistant after episode 2c, with the solutions of the 1a, 1b, 2a, 2b and 2c assignments.
+
+Since 2026-12-03 the model is a setting: MODEL=provider:name. Unset, it is the course's Gemini model.
+"""
 
 import asyncio
 import email
@@ -20,6 +23,7 @@ from pydantic import BaseModel, StringConstraints, field_validator
 from pydantic_ai import Agent, ModelRetry, RunContext, WebSearchTool
 from pydantic_ai.capabilities import WebSearch
 from pydantic_ai.messages import ModelMessage, ModelResponse, NativeToolCallPart
+from pydantic_ai.models import Model
 
 
 class Reply(BaseModel):
@@ -119,13 +123,21 @@ class Deps:
     web_search: bool = True  # WEB_SEARCH=off turns it off
 
 
+def has_web_search(model: Model) -> bool:
+    """Whether this model's provider can run a web search itself. Gemini's can; many cannot."""
+    return WebSearchTool in model.profile.get('supported_native_tools', ())
+
+
 def web_search_tool(ctx: RunContext[Deps]) -> WebSearchTool | None:
-    """Asked before every model request: the search, unless the owner turned it off. None leaves it out."""
-    return WebSearchTool() if ctx.deps.web_search else None
+    """Asked before every model request: the search, unless the owner turned it off or the model has none.
+
+    None leaves it out. Without the second check, a model that has no search would fail on every message.
+    """
+    return WebSearchTool() if ctx.deps.web_search and has_web_search(ctx.model) else None
 
 
 agent = Agent(
-    'google:gemini-3.8-flash',
+    os.environ.get('MODEL') or 'google:gemini-3.8-flash',  # read once, here: an unknown name stops the bot at start
     deps_type=Deps,
     output_type=Reply,
     instructions='You are a personal assistant. Decide what the message is, and write a short reply.',
@@ -310,6 +322,8 @@ async def main() -> None:
     web_search = os.environ.get('WEB_SEARCH', 'on')
     if web_search not in ('on', 'off'):
         raise ValueError(f'WEB_SEARCH must be on or off, not {web_search!r}')
+    if web_search == 'on' and not has_web_search(agent.model):
+        print(f'Web search is off: {agent.model.model_name} cannot search the web itself.')
     async with httpx.AsyncClient(base_url=url, timeout=40) as telegram, httpx.AsyncClient(timeout=20) as http:
         deps = Deps(http=http, calendar_url=calendar_url, mailbox=mailbox, tz=tz, web_search=web_search == 'on')
         offset = 0

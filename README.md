@@ -48,6 +48,7 @@ IMAP_PASSWORD=...         # an app password (Gmail: myaccount.google.com/apppass
 IMAP_FOLDER=...           # the one label the bot reads, read-only, e.g. assistant-demo
 TIME_ZONE=...             # your time zone, e.g. America/Los_Angeles, after the 2b assignment
 WEB_SEARCH=on             # optional, after the 2c assignment: off sends no question to Google Search
+MODEL=...                 # optional: another model, as provider:name. Unset, it is google:gemini-3.8-flash
 ```
 
 ```sh
@@ -61,6 +62,15 @@ to hide it.
 
 Never paste a traceback from the bot in public without reading it first: an httpx error message prints the
 full request address, and the address contains your token. If a token leaks, send `/revoke` to @BotFather.
+
+### Another model, and a container
+
+The videos and the tests use Gemini. To try another model, install its vendor's package
+(`uv sync --extra openai` or `--extra anthropic`), set that vendor's key and `MODEL`, and check it first:
+`uv run --env-file .env python evals/check_model.py` runs twelve key tasks on stand-in data and prints the
+pass rate, the seconds, the tokens and the cost. If the model cannot search the web itself, the bot starts with
+search off and says so. `Dockerfile` and `compose.yaml` run the bot in a container; the settings stay in a
+file outside the image (see the top of `compose.yaml`). No video covers these yet.
 
 ## Source
 

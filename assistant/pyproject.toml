@@ -9,6 +9,12 @@ dependencies = [
     "recurring-ical-events>=3.8",
 ]
 
+# A model from another vendor needs that vendor's package: `uv sync --extra openai`, then MODEL=...
+[project.optional-dependencies]
+# OpenAI, and everything that speaks its chat format: DeepSeek, Qwen, Ollama, vLLM, your own address
+openai = ["pydantic-ai-slim[openai]==2.71.0"]
+anthropic = ["pydantic-ai-slim[anthropic]==2.71.0"]
+
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",

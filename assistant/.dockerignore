@@ -1,0 +1,5 @@
+# Nothing enters the image unless it is named here. A key file left in this folder stays out.
+*
+!bot.py
+!pyproject.toml
+!uv.lock
