@@ -38,6 +38,19 @@ def test_the_right_call_passes():
     assert row['requests'] == 2 and row['calls'] == [{'tool': 'list_events', 'args': {'start': day, 'end': day}}]
 
 
+def test_the_prompt_is_sent_as_the_bot_sends_it():
+    """Since 3a the bot puts the time a message was sent in front of it; the check does the same."""
+    seen: list[str] = []
+
+    def script(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        seen.extend(part.content for part in messages[0].parts if part.part_kind == 'user-prompt')
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {'kind': 'chat', 'text': 'ok'})])
+
+    run('chat', FunctionModel(script))
+    prompt = TASKS['chat'].prompt
+    assert seen and seen[0].endswith('] ' + prompt) and seen[0].startswith(f'[{check_model.NOW:%A %Y-%m-%d}')
+
+
 def test_a_call_for_the_wrong_day_fails():
     day = check_model.TODAY.isoformat()
     row = run('calendar_tomorrow', scripted('list_events', {'start': day, 'end': day}, 'Lunch with Alex, then the dentist.'))

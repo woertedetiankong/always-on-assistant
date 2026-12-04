@@ -243,7 +243,9 @@ async def run_once(model: Model, task: Task, timeout: float) -> dict[str, Any]:
     row: dict[str, Any] = {'task': task.name}
     started = time.perf_counter()
     try:
-        result = await asyncio.wait_for(bot.agent.run(task.prompt, deps=deps, model=model), timeout)
+        # the prompt as poll_once hands it to the agent: since episode 3a, with the time it was sent in front
+        prompt = bot.stamped(bot.Message(chat=bot.Chat(id=1), date=datetime.now(UTC), text=task.prompt), deps.tz)
+        result = await asyncio.wait_for(bot.agent.run(prompt, deps=deps, model=model), timeout)
     except Exception as error:
         return row | {'passed': False, 'seconds': round(time.perf_counter() - started, 2)} | describe(error)
     row['seconds'] = round(time.perf_counter() - started, 2)

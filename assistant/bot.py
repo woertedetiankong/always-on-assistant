@@ -1,4 +1,4 @@
-"""The assistant as episode 3a's video ends, with the solutions of the 1a, 1b, 2a, 2b and 2c assignments.
+"""The assistant after episode 3a, with the solutions of the 1a, 1b, 2a, 2b, 2c and 3a assignments.
 
 Since 2026-12-03 the model is a setting: MODEL=provider:name. Unset, it is the course's Gemini model.
 """
@@ -140,7 +140,10 @@ agent = Agent(
     os.environ.get('MODEL') or 'google:gemini-3.8-flash',  # read once, here: an unknown name stops the bot at start
     deps_type=Deps,
     output_type=Reply,
-    instructions='You are a personal assistant. Decide what the message is, and write a short reply.',
+    instructions=(
+        'You are a personal assistant. Decide what the message is, and write a short reply. '
+        'Each message from the owner starts with the time it was sent, in square brackets.'
+    ),
     capabilities=[WebSearch(native=web_search_tool)],  # Google runs the search; our code runs nothing for it
 )
 
@@ -270,6 +273,7 @@ class Chat(BaseModel):
 
 class Message(BaseModel):
     chat: Chat
+    date: datetime  # when it was sent; Telegram gives seconds since 1970, which Pydantic reads as a UTC time
     text: str | None = None
 
 
@@ -285,6 +289,15 @@ async def call(telegram: httpx.AsyncClient, method: str, **params: Any) -> Any:
     response = await telegram.post(method, json=params)
     response.raise_for_status()
     return response.json()['result']
+
+
+def stamped(message: Message, tz: ZoneInfo) -> str:
+    """The message's text with the time it was sent in front, in the owner's time zone.
+
+    Only the newest request's instructions reach the model, so "the current time" says nothing about
+    when an earlier message was sent. A day later, its "tomorrow" would be read as the day after today.
+    """
+    return f'[{message.date.astimezone(tz):%A %Y-%m-%d %H:%M}] {message.text}'
 
 
 OWNER_ID = int(os.environ['TELEGRAM_OWNER_ID']) if os.environ.get('TELEGRAM_OWNER_ID') else None
@@ -304,8 +317,12 @@ async def poll_once(telegram: httpx.AsyncClient, offset: int, deps: Deps, histor
             continue
         if OWNER_ID is not None and message.chat.id != OWNER_ID:
             continue
+        if message.text.strip() == '/new':  # a command for the bot itself: the model never sees it
+            histories.pop(message.chat.id, None)
+            await call(telegram, 'sendMessage', chat_id=message.chat.id, text='Started a new conversation.')
+            continue
         try:
-            result = await agent.run(message.text, deps=deps, message_history=histories.get(message.chat.id))
+            result = await agent.run(stamped(message, deps.tz), deps=deps, message_history=histories.get(message.chat.id))
             histories[message.chat.id] = result.all_messages()  # what it was handed, then what this run added
             text = result.output.text
             if found := searches(result.new_messages()):
