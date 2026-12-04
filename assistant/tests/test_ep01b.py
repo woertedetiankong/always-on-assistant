@@ -8,6 +8,7 @@ the video. Parts 1 and 2 fail until you change `poll_once` in bot.py.
 """
 
 import asyncio
+import re
 
 import pytest
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart, UserPromptPart
@@ -27,8 +28,10 @@ class StandIn:
 
     def __call__(self, messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         self.history_sizes.append(len(messages))
-        prompt = next(p.content for p in messages[0].parts if isinstance(p, UserPromptPart))
+        # since 3a a request also carries the chat's earlier messages: the newest prompt is the last one
+        prompt = [p.content for m in messages for p in m.parts if isinstance(p, UserPromptPart)][-1]
         assert isinstance(prompt, str)
+        prompt = re.sub(r'^\[[^\]]*\] ', '', prompt)  # since 3a's assignment a message starts with "[when it was sent] "
         if 'down' in prompt:
             raise RuntimeError('the model provider is not answering')
         args = {'kind': 'chat', 'text': f'echo: {prompt}'}
@@ -47,7 +50,7 @@ def poll(telegram: FakeTelegram, model: StandIn, offset: int = 0) -> int:
     async def go() -> int:
         async with telegram.client() as client:
             with bot.agent.override(model=FunctionModel(model)):
-                return await bot.poll_once(client, offset, make_deps())  # since 2b: what the tools need
+                return await bot.poll_once(client, offset, make_deps(), {})  # since 2b: what the tools need; since 3a: no earlier conversation
 
     return asyncio.run(go())
 
@@ -106,15 +109,18 @@ def test_two_messages_are_answered_in_order():
     assert offset == last + 1
 
 
-def test_every_message_starts_a_fresh_run():
-    """The second run is not handed the first one's messages: the bot has no memory yet."""
+def test_the_second_run_is_handed_the_first_ones_messages():
+    """Until episode 3a this test was `test_every_message_starts_a_fresh_run` and expected [1, 1]:
+    the bot had no memory. Episode 3a gives it one, so the second request also carries the first exchange.
+    At the `ep01b-start` tag the test is still the old one."""
     telegram, model = FakeTelegram(), StandIn()
     telegram.user_sends('first')
     telegram.user_sends('second')
 
     poll(telegram, model)
 
-    assert model.history_sizes == [1, 1]
+    assert model.history_sizes[0] == 1
+    assert model.history_sizes[1] > 1
 
 
 # ---------- part 1: only answer the owner ----------

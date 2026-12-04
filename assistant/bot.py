@@ -1,4 +1,4 @@
-"""The assistant after episode 2c, with the solutions of the 1a, 1b, 2a, 2b and 2c assignments.
+"""The assistant as episode 3a's video ends, with the solutions of the 1a, 1b, 2a, 2b and 2c assignments.
 
 Since 2026-12-03 the model is a setting: MODEL=provider:name. Unset, it is the course's Gemini model.
 """
@@ -291,8 +291,11 @@ OWNER_ID = int(os.environ['TELEGRAM_OWNER_ID']) if os.environ.get('TELEGRAM_OWNE
 """The one chat the bot answers. None answers everyone: use it once to find your own chat id."""
 
 
-async def poll_once(telegram: httpx.AsyncClient, offset: int, deps: Deps) -> int:
-    """Ask for the updates from `offset` on, answer each text message, return the next offset."""
+async def poll_once(telegram: httpx.AsyncClient, offset: int, deps: Deps, histories: dict[int, list[ModelMessage]]) -> int:
+    """Ask for the updates from `offset` on, answer each text message, return the next offset.
+
+    `histories` holds each chat's conversation so far. A run is handed its chat's list and gives back a longer one.
+    """
     for raw in await call(telegram, 'getUpdates', offset=offset, timeout=30):
         update = Update.model_validate(raw)
         offset = update.update_id + 1
@@ -302,7 +305,8 @@ async def poll_once(telegram: httpx.AsyncClient, offset: int, deps: Deps) -> int
         if OWNER_ID is not None and message.chat.id != OWNER_ID:
             continue
         try:
-            result = await agent.run(message.text, deps=deps)
+            result = await agent.run(message.text, deps=deps, message_history=histories.get(message.chat.id))
+            histories[message.chat.id] = result.all_messages()  # what it was handed, then what this run added
             text = result.output.text
             if found := searches(result.new_messages()):
                 text += '\n\nSearched: ' + '; '.join(found)
@@ -326,9 +330,10 @@ async def main() -> None:
         print(f'Web search is off: {agent.model.model_name} cannot search the web itself.')
     async with httpx.AsyncClient(base_url=url, timeout=40) as telegram, httpx.AsyncClient(timeout=20) as http:
         deps = Deps(http=http, calendar_url=calendar_url, mailbox=mailbox, tz=tz, web_search=web_search == 'on')
+        histories: dict[int, list[ModelMessage]] = {}  # by chat id, in memory only: a restart forgets them
         offset = 0
         while True:
-            offset = await poll_once(telegram, offset, deps)
+            offset = await poll_once(telegram, offset, deps, histories)
 
 
 if __name__ == '__main__':

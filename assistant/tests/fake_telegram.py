@@ -24,8 +24,9 @@ class FakeTelegram:
         self.sent: list[dict[str, Any]] = []  # the parameters of every sendMessage call, in order
 
     # ---- what a person does ----
-    def user_sends(self, text: str, chat_id: int = OWNER) -> int:
-        return self._add({'chat': {'id': chat_id, 'type': 'private'}, 'date': 1795000000, 'text': text})
+    def user_sends(self, text: str, chat_id: int = OWNER, date: int = 1795000000) -> int:
+        """`date` is when it was sent, in seconds since 1970, as Telegram reports it."""
+        return self._add({'chat': {'id': chat_id, 'type': 'private'}, 'date': date, 'text': text})
 
     def user_sends_sticker(self, chat_id: int = OWNER) -> int:
         return self._add({'chat': {'id': chat_id, 'type': 'private'}, 'date': 1795000000, 'sticker': {'emoji': '👍'}})

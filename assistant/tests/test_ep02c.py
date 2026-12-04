@@ -89,7 +89,7 @@ def poll(telegram: FakeTelegram, script: Script) -> None:
     async def go() -> None:
         async with telegram.client() as client:
             with bot.agent.override(model=FunctionModel(script)):
-                await bot.poll_once(client, 0, make_deps())
+                await bot.poll_once(client, 0, make_deps(), {})  # since 3a: the conversations so far, none
 
     asyncio.run(go())
 
@@ -208,7 +208,7 @@ def deps_main_makes(monkeypatch: pytest.MonkeyPatch, web_search: str | None) -> 
         monkeypatch.setenv('WEB_SEARCH', web_search)
     seen: list[bot.Deps] = []
 
-    async def first_poll(telegram, offset, deps):
+    async def first_poll(telegram, offset, deps, *since_3a):
         seen.append(deps)
         raise Stop
 

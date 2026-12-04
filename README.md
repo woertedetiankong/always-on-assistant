@@ -27,6 +27,7 @@ Telegram, so they need no API key and no token. On `main` they all pass: `main` 
 | 2a | Read the calendar: the first tool | `git checkout ep02a-start` | [assignments/ep02a.md](assignments/ep02a.md) | `tests/test_ep02a.py` | 4 pass, 7 fail |
 | 2b | Read email: what a tool needs | `git checkout ep02b-start` | [assignments/ep02b.md](assignments/ep02b.md) | `tests/test_ep02b.py` | 7 pass, 9 fail |
 | 2c | Search the web | `git checkout ep02c-start` | [assignments/ep02c.md](assignments/ep02c.md) | `tests/test_ep02c.py` | 5 pass, 7 fail |
+| 3a | Carry the conversation on | `git checkout ep03a-start` | [assignments/ep03a.md](assignments/ep03a.md) | `tests/test_ep03a.py` | 9 pass, 7 fail |
 
 `main` is the assistant as it stands after the latest episode, with every published assignment solved: it is
 the product, and the place to read a solution once you have tried. To do an assignment, check out the episode's
@@ -55,6 +56,10 @@ MODEL=...                 # optional: another model, as provider:name. Unset, it
 cd assistant
 uv run --env-file .env python bot.py
 ```
+
+From episode 3a on the bot carries a conversation on: it keeps each chat's messages and sends them all with
+every request. After the 3a assignment, send `/new` in the chat to start a fresh conversation. The
+conversations live in memory only, so a restart forgets them; episode 3b changes that.
 
 The first time an agent runs, Pydantic AI prints a banner (a small logo and a pointer to its observability
 tool) above the bot's own output. That is normal and the videos leave it out; set `PYDANTIC_AI_NO_BANNER=1`
