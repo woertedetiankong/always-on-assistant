@@ -1,4 +1,4 @@
-"""The assistant after episode 3b, with the solutions of the 1a to 3a assignments.
+"""The assistant after episode 3b, with the solutions of the 1a to 3b assignments.
 
 Since 2026-12-03 the model is a setting: MODEL=provider:name. Unset, it is the course's Gemini model.
 """
@@ -27,6 +27,7 @@ from pydantic_ai.conversation import Conversation
 from pydantic_ai.conversation_store import ConversationConflict, ConversationEntry, ConversationRecord, ConversationStore
 from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter, ModelResponse, NativeToolCallPart
 from pydantic_ai.models import Model
+from pydantic_ai.usage import UsageLimits
 
 
 class Reply(BaseModel):
@@ -315,7 +316,7 @@ class SqliteConversationStore(ConversationStore):
     - records: one row per conversation, with the newest message's entry id (`head_id`) and a revision;
     - entries: one row per message, each pointing at the entry before it (`parent_id`).
 
-    delete_record removes the record and keeps the entries.
+    delete_record removes the record and every entry that no remaining record reaches.
     """
 
     def __init__(self, path: str) -> None:
@@ -371,6 +372,17 @@ class SqliteConversationStore(ConversationStore):
             ).rowcount
             if deleted == 0:
                 raise ConversationConflict(conversation_id)
+            # Keep only what a remaining conversation still reaches: its history, and the branches it left.
+            # A fork points into the entries of the conversation it was made from, so those stay.
+            parent = dict(self.db.execute('SELECT id, parent_id FROM entries'))
+            reachable: set[str] = set()
+            for (stored,) in self.db.execute('SELECT record FROM records').fetchall():
+                record = RECORD.validate_json(stored)
+                for entry_id in [record.head_id, *record.branches]:
+                    while entry_id is not None and entry_id not in reachable:
+                        reachable.add(entry_id)
+                        entry_id = parent[entry_id]
+            self.db.executemany('DELETE FROM entries WHERE id = ?', [(i,) for i in parent if i not in reachable])
 
     async def read_entry(self, entry_id: str) -> ConversationEntry:
         row = self.db.execute('SELECT parent_id, message FROM entries WHERE id = ?', (entry_id,)).fetchone()
@@ -403,7 +415,10 @@ async def poll_once(telegram: httpx.AsyncClient, offset: int, deps: Deps, store:
             continue
         try:
             conversation = await store.load(conversation_id) or Conversation(conversation_id=conversation_id)
-            result = await agent.run(stamped(message, deps.tz), deps=deps, conversation=conversation)
+            # The conversation carries its usage, and a run counts its request limit from there:
+            # without this, the conversation's 51st request would be refused, whatever the message.
+            limits = UsageLimits(request_limit=conversation.usage.requests + 50)
+            result = await agent.run(stamped(message, deps.tz), deps=deps, conversation=conversation, usage_limits=limits)
             await store.save(result)  # appends this run's messages; a failed run saves nothing
             text = result.output.text
             if found := searches(result.new_messages()):
