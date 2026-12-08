@@ -11,6 +11,7 @@ a solution from deleting too much. The other five fail until you change bot.py.
 
 import asyncio
 import sqlite3
+from contextlib import closing
 from itertools import count
 from pathlib import Path
 
@@ -80,7 +81,7 @@ def says(telegram: FakeTelegram, *texts: str, chat_id: int = OWNER) -> FakeTeleg
 
 def rows(path: Path, query: str) -> list[tuple]:
     """Read the database file as anyone could, with a connection of our own."""
-    with sqlite3.connect(path) as db:
+    with closing(sqlite3.connect(path)) as db:  # `with sqlite3.connect()` alone commits but never closes
         return db.execute(query).fetchall()
 
 

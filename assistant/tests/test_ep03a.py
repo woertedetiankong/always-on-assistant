@@ -213,7 +213,9 @@ def test_main_starts_with_no_conversations(monkeypatch: pytest.MonkeyPatch):
     seen: list = []
 
     async def first_poll(telegram, offset, deps, store):
-        seen.append(store)
+        kept = bot.SqliteConversationStore(':memory:')  # main() closes its store when it stops: keep what it held
+        store.db.backup(kept.db)
+        seen.append(kept)
         raise Stop
 
     monkeypatch.setattr(bot, 'poll_once', first_poll)

@@ -11,7 +11,7 @@ import os
 import re
 import sqlite3
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from typing import Annotated, Any, Literal
@@ -328,6 +328,9 @@ class SqliteConversationStore(ConversationStore):
             )
             self.db.execute('CREATE TABLE IF NOT EXISTS entries (id TEXT PRIMARY KEY, parent_id TEXT, message TEXT NOT NULL)')
 
+    def close(self) -> None:
+        self.db.close()
+
     async def read_record(self, conversation_id: str) -> ConversationRecord | None:
         row = self.db.execute('SELECT record FROM records WHERE conversation_id = ?', (conversation_id,)).fetchone()
         return RECORD.validate_json(row[0]) if row else None
@@ -443,10 +446,11 @@ async def main() -> None:
         print(f'Web search is off: {agent.model.model_name} cannot search the web itself.')
     async with httpx.AsyncClient(base_url=url, timeout=40) as telegram, httpx.AsyncClient(timeout=20) as http:
         deps = Deps(http=http, calendar_url=calendar_url, mailbox=mailbox, tz=tz, web_search=web_search == 'on')
-        store = SqliteConversationStore(os.environ.get('ASSISTANT_DB') or 'assistant.db')
-        offset = 0
-        while True:
-            offset = await poll_once(telegram, offset, deps, store)
+        # closing(): the file is closed however the bot stops, Ctrl+C included
+        with closing(SqliteConversationStore(os.environ.get('ASSISTANT_DB') or 'assistant.db')) as store:
+            offset = 0
+            while True:
+                offset = await poll_once(telegram, offset, deps, store)
 
 
 if __name__ == '__main__':
