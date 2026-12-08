@@ -4,5 +4,8 @@ __pycache__/
 .pytest_cache/
 .DS_Store
 assistant/evals/results/
+# the conversations a bot keeps (3b)
+*.db
+*.db-journal
 # written by the 1a demo script
 episodes/*/data/*.json

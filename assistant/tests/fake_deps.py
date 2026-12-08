@@ -41,6 +41,11 @@ def make_deps(
     return bot.Deps(http=http, calendar_url=CALENDAR_URL, mailbox=mailbox, **extra)
 
 
+def fresh_store() -> bot.SqliteConversationStore:
+    """Since episode 3b: an empty conversation store, in memory, as a bot that never ran has."""
+    return bot.SqliteConversationStore(':memory:')
+
+
 def context(deps: bot.Deps) -> RunContext[bot.Deps]:
     """What a run hands a tool, for calling the tool directly in a test."""
     return RunContext(deps=deps, model=TestModel(), usage=RunUsage())

@@ -1,4 +1,4 @@
-"""The assistant after episode 3a, with the solutions of the 1a, 1b, 2a, 2b, 2c and 3a assignments.
+"""The assistant after episode 3b, with the solutions of the 1a to 3a assignments.
 
 Since 2026-12-03 the model is a setting: MODEL=provider:name. Unset, it is the course's Gemini model.
 """
@@ -9,7 +9,8 @@ import email.policy
 import imaplib
 import os
 import re
-from collections.abc import Callable, Iterator
+import sqlite3
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
@@ -19,10 +20,12 @@ from zoneinfo import ZoneInfo
 import httpx
 import icalendar
 import recurring_ical_events
-from pydantic import BaseModel, StringConstraints, field_validator
+from pydantic import BaseModel, StringConstraints, TypeAdapter, field_validator
 from pydantic_ai import Agent, ModelRetry, RunContext, WebSearchTool
 from pydantic_ai.capabilities import WebSearch
-from pydantic_ai.messages import ModelMessage, ModelResponse, NativeToolCallPart
+from pydantic_ai.conversation import Conversation
+from pydantic_ai.conversation_store import ConversationConflict, ConversationEntry, ConversationRecord, ConversationStore
+from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter, ModelResponse, NativeToolCallPart
 from pydantic_ai.models import Model
 
 
@@ -300,14 +303,90 @@ def stamped(message: Message, tz: ZoneInfo) -> str:
     return f'[{message.date.astimezone(tz):%A %Y-%m-%d %H:%M}] {message.text}'
 
 
+RECORD = TypeAdapter(ConversationRecord)  # the record as JSON, usage and revision included
+
+
+class SqliteConversationStore(ConversationStore):
+    """Conversations in one SQLite file, so a restart forgets nothing.
+
+    The base class does the thinking: which messages are new, where they go, which revision to expect.
+    This class only stores what it is handed, in two tables:
+
+    - records: one row per conversation, with the newest message's entry id (`head_id`) and a revision;
+    - entries: one row per message, each pointing at the entry before it (`parent_id`).
+
+    delete_record removes the record and keeps the entries.
+    """
+
+    def __init__(self, path: str) -> None:
+        self.db = sqlite3.connect(path)  # a local file: each call takes well under a millisecond
+        with self.db:
+            self.db.execute(
+                'CREATE TABLE IF NOT EXISTS records ('
+                'conversation_id TEXT PRIMARY KEY, scope TEXT, revision TEXT NOT NULL, updated_at TEXT NOT NULL, record TEXT NOT NULL)'
+            )
+            self.db.execute('CREATE TABLE IF NOT EXISTS entries (id TEXT PRIMARY KEY, parent_id TEXT, message TEXT NOT NULL)')
+
+    async def read_record(self, conversation_id: str) -> ConversationRecord | None:
+        row = self.db.execute('SELECT record FROM records WHERE conversation_id = ?', (conversation_id,)).fetchone()
+        return RECORD.validate_json(row[0]) if row else None
+
+    async def read_records(self, *, scope: str | None = None, limit: int | None = None) -> Sequence[ConversationRecord]:
+        rows = self.db.execute(
+            'SELECT record FROM records WHERE ? IS NULL OR scope = ? ORDER BY updated_at DESC LIMIT ?',
+            (scope, scope, -1 if limit is None else limit),
+        )
+        return [RECORD.validate_json(row[0]) for row in rows]
+
+    async def write_record(
+        self, record: ConversationRecord, *, new_entries: Sequence[ConversationEntry] = (), expected_revision: str | None
+    ) -> None:
+        row = (record.scope, record.revision, record.updated_at.isoformat(), RECORD.dump_json(record).decode())
+        with self.db:  # one transaction: a conflict leaves neither the record nor its entries behind
+            if expected_revision is None:  # a new conversation: there must be no record yet
+                changed = self.db.execute(
+                    'INSERT OR IGNORE INTO records (scope, revision, updated_at, record, conversation_id) VALUES (?, ?, ?, ?, ?)',
+                    (*row, record.conversation_id),
+                ).rowcount
+            else:  # replace the record only if nobody saved it since we read it
+                changed = self.db.execute(
+                    'UPDATE records SET scope = ?, revision = ?, updated_at = ?, record = ? WHERE conversation_id = ? AND revision = ?',
+                    (*row, record.conversation_id, expected_revision),
+                ).rowcount
+            if changed == 0:
+                raise ConversationConflict(record.conversation_id)
+            self.db.executemany(
+                'INSERT INTO entries (id, parent_id, message) VALUES (?, ?, ?)',
+                [(entry.id, entry.parent_id, ModelMessagesTypeAdapter.dump_json([entry.message]).decode()) for entry in new_entries],
+            )
+            new_ids = {entry.id for entry in new_entries}
+            if record.head_id is not None and record.head_id not in new_ids:
+                if not self.db.execute('SELECT 1 FROM entries WHERE id = ?', (record.head_id,)).fetchone():
+                    raise ConversationConflict(record.conversation_id)  # it points at a message that is gone
+
+    async def delete_record(self, conversation_id: str, *, expected_revision: str) -> None:
+        with self.db:
+            deleted = self.db.execute(
+                'DELETE FROM records WHERE conversation_id = ? AND revision = ?', (conversation_id, expected_revision)
+            ).rowcount
+            if deleted == 0:
+                raise ConversationConflict(conversation_id)
+
+    async def read_entry(self, entry_id: str) -> ConversationEntry:
+        row = self.db.execute('SELECT parent_id, message FROM entries WHERE id = ?', (entry_id,)).fetchone()
+        if row is None:
+            raise LookupError(entry_id)
+        return ConversationEntry(id=entry_id, parent_id=row[0], message=ModelMessagesTypeAdapter.validate_json(row[1])[0])
+
+
 OWNER_ID = int(os.environ['TELEGRAM_OWNER_ID']) if os.environ.get('TELEGRAM_OWNER_ID') else None
 """The one chat the bot answers. None answers everyone: use it once to find your own chat id."""
 
 
-async def poll_once(telegram: httpx.AsyncClient, offset: int, deps: Deps, histories: dict[int, list[ModelMessage]]) -> int:
+async def poll_once(telegram: httpx.AsyncClient, offset: int, deps: Deps, store: ConversationStore) -> int:
     """Ask for the updates from `offset` on, answer each text message, return the next offset.
 
-    `histories` holds each chat's conversation so far. A run is handed its chat's list and gives back a longer one.
+    `store` keeps each chat's conversation. A run starts from what it loads and saves only what the run added.
     """
     for raw in await call(telegram, 'getUpdates', offset=offset, timeout=30):
         update = Update.model_validate(raw)
@@ -317,13 +396,15 @@ async def poll_once(telegram: httpx.AsyncClient, offset: int, deps: Deps, histor
             continue
         if OWNER_ID is not None and message.chat.id != OWNER_ID:
             continue
+        conversation_id = f'telegram:{message.chat.id}'  # one conversation per chat, never "the owner's"
         if message.text.strip() == '/new':  # a command for the bot itself: the model never sees it
-            histories.pop(message.chat.id, None)
+            await store.delete(conversation_id)
             await call(telegram, 'sendMessage', chat_id=message.chat.id, text='Started a new conversation.')
             continue
         try:
-            result = await agent.run(stamped(message, deps.tz), deps=deps, message_history=histories.get(message.chat.id))
-            histories[message.chat.id] = result.all_messages()  # what it was handed, then what this run added
+            conversation = await store.load(conversation_id) or Conversation(conversation_id=conversation_id)
+            result = await agent.run(stamped(message, deps.tz), deps=deps, conversation=conversation)
+            await store.save(result)  # appends this run's messages; a failed run saves nothing
             text = result.output.text
             if found := searches(result.new_messages()):
                 text += '\n\nSearched: ' + '; '.join(found)
@@ -347,10 +428,10 @@ async def main() -> None:
         print(f'Web search is off: {agent.model.model_name} cannot search the web itself.')
     async with httpx.AsyncClient(base_url=url, timeout=40) as telegram, httpx.AsyncClient(timeout=20) as http:
         deps = Deps(http=http, calendar_url=calendar_url, mailbox=mailbox, tz=tz, web_search=web_search == 'on')
-        histories: dict[int, list[ModelMessage]] = {}  # by chat id, in memory only: a restart forgets them
+        store = SqliteConversationStore(os.environ.get('ASSISTANT_DB') or 'assistant.db')
         offset = 0
         while True:
-            offset = await poll_once(telegram, offset, deps, histories)
+            offset = await poll_once(telegram, offset, deps, store)
 
 
 if __name__ == '__main__':

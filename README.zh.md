@@ -27,6 +27,7 @@ uv run pytest
 | 2b | 读邮件：工具需要的东西 | `git checkout ep02b-start` | [assignments/ep02b.zh.md](assignments/ep02b.zh.md) | `tests/test_ep02b.py` | 7 个通过, 9 个失败 |
 | 2c | 上网搜索 | `git checkout ep02c-start` | [assignments/ep02c.zh.md](assignments/ep02c.zh.md) | `tests/test_ep02c.py` | 5 个通过, 7 个失败 |
 | 3a | 接着聊 | `git checkout ep03a-start` | [assignments/ep03a.zh.md](assignments/ep03a.zh.md) | `tests/test_ep03a.py` | 9 个通过, 7 个失败 |
+| 3b | 重启也不忘 | `git checkout ep03b-start` | [assignments/ep03b.zh.md](assignments/ep03b.zh.md) | `tests/test_ep03b.py` | 12 个通过, 5 个失败 |
 
 `main` 是最新一集之后的助理，已发布各集的作业都已做完：它就是产品，也是你自己做过之后对照答案的地方。
 要做作业，先切到那一集的起点 tag，例如 `git checkout ep02a-start`。在那里 `assistant/bot.py`
@@ -56,7 +57,9 @@ uv run --env-file .env python bot.py
 ```
 
 从第 3a 集起，机器人能接着聊：它保存每个聊天的消息，每次请求把它们全部发出去。做完 3a 的作业之后，
-在聊天里发 `/new` 就开始一段新对话。对话只存在内存里，重启就没了；第 3b 集会改掉这一点。
+在聊天里发 `/new` 就开始一段新对话。从第 3b 集起，对话存在 `assistant` 文件夹里的 `assistant.db`（SQLite），
+重启也不会忘；设置 `ASSISTANT_DB` 可以把文件放到别处。做完 3b 的作业之后，`/new` 也会把这个聊天的消息从文件里删掉。
+这个文件里有你跟机器人说过的所有话，所以它在 `.gitignore` 里。
 
 agent 第一次运行时，Pydantic AI 会在机器人自己的输出上面打印一段横幅（一个小图标，加上它的可观测性工具的介绍）。
 这是正常的，视频里没有展示；设置 `PYDANTIC_AI_NO_BANNER=1` 可以关掉它。

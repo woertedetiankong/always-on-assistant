@@ -17,8 +17,10 @@ RUN uv sync --frozen --no-dev --no-cache $EXTRAS
 COPY bot.py ./
 
 # Not root: a bug in the bot, or in a library, cannot change the image's own files.
-RUN useradd --uid 10001 --no-create-home assistant
+# /data is the one folder it may write: the conversations (episode 3b). Mount a volume there to keep them.
+RUN useradd --uid 10001 --no-create-home assistant && mkdir /data && chown assistant /data
 USER assistant
 
-ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1
+ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PYDANTIC_AI_NO_BANNER=1 \
+    ASSISTANT_DB=/data/assistant.db
 CMD ["python", "bot.py"]

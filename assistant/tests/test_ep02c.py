@@ -14,7 +14,7 @@ import asyncio
 from itertools import count
 
 import pytest
-from fake_deps import make_deps
+from fake_deps import fresh_store, make_deps
 from fake_telegram import FakeTelegram
 from pydantic_ai import WebSearchTool
 from pydantic_ai.messages import (
@@ -89,7 +89,7 @@ def poll(telegram: FakeTelegram, script: Script) -> None:
     async def go() -> None:
         async with telegram.client() as client:
             with bot.agent.override(model=FunctionModel(script)):
-                await bot.poll_once(client, 0, make_deps(), {})  # since 3a: the conversations so far, none
+                await bot.poll_once(client, 0, make_deps(), fresh_store())  # since 3b: an empty conversation store
 
     asyncio.run(go())
 

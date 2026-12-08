@@ -57,3 +57,5 @@ uv run --env-file .env python bot.py
 **列表只在内存里。** 把机器人停掉再启动，所有对话都没了。第 3b 集把它们存进 SQLite。另外机器人现在还没有真的提醒：它回答说设好了，但要到第 4c 集才会有东西按时触发。
 
 自 3a 起，第 1b 集的一个测试改了：原来的 test_every_message_starts_a_fresh_run 断言第二次运行拿不到第一次的消息，这正是这一集改掉的行为。main 上它现在叫 test_the_second_run_is_handed_the_first_ones_messages；ep01b-start 这个 tag 上还是原来的样子。
+
+自 3b 起，这一集的两个测试改了，都和 3b 用 SQLite 存储换掉的那个字典有关：test_the_conversations_are_kept_in_the_dict_handed_in 现在叫 test_the_conversations_are_kept_in_the_store_handed_in，test_main_starts_with_no_conversations 现在检查 main 交给 poll_once 的是一个没有记录的存储。ep03a-start 这个 tag 上还是这一页写的样子。

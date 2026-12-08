@@ -15,7 +15,7 @@ from itertools import count
 from zoneinfo import ZoneInfo
 
 import pytest
-from fake_deps import make_deps
+from fake_deps import fresh_store, make_deps
 from fake_telegram import OWNER, STRANGER, FakeTelegram
 from pydantic_ai.messages import (
     ModelMessage,
@@ -94,13 +94,15 @@ class Script:
         return [r.tool_name for r in returns if r.tool_name != output]
 
 
-def poll(telegram: FakeTelegram, script: Script, histories: dict, deps: bot.Deps | None = None) -> None:
-    """Run bot.poll_once once against the stand-ins: it answers every message waiting in the queue, in order."""
+def poll(telegram: FakeTelegram, script: Script, store=None, deps: bot.Deps | None = None) -> None:
+    """Run bot.poll_once once against the stand-ins: it answers every message waiting in the queue, in order.
+
+    Since 3b the conversations live in a store, not a dict: with none given, an empty one."""
 
     async def go() -> None:
         async with telegram.client() as client:
             with bot.agent.override(model=FunctionModel(script)):
-                await bot.poll_once(client, 0, deps or make_deps(), histories)
+                await bot.poll_once(client, 0, deps or make_deps(), store or fresh_store())
 
     asyncio.run(go())
 
@@ -119,7 +121,7 @@ def test_the_second_message_carries_the_first_exchange():
     telegram.user_sends('Remind me to call the dentist tomorrow at 3pm.')
     telegram.user_sends('Make it 4pm instead.')
 
-    poll(telegram, script, {})
+    poll(telegram, script)
 
     assert len(script.prompts(0)) == 1, 'the first request holds one message from you'
     assert any('dentist' in prompt for prompt in script.prompts(1)), 'the second request holds your first message'
@@ -134,7 +136,7 @@ def test_the_history_holds_tool_calls_and_their_results():
     telegram.user_sends("What's on my calendar tomorrow?")
     telegram.user_sends('Are you sure?')
 
-    poll(telegram, script, {})
+    poll(telegram, script)
 
     assert len(script.requests) == 3, 'two requests for the first message (the tool call, then the reply), one for the second'
     assert script.tool_results(2) == ['list_events'], 'the calendar result is still there, so the model need not ask again'
@@ -145,36 +147,38 @@ def test_each_chat_has_its_own_conversation():
     telegram.user_sends('My door code is 4821.', chat_id=OWNER)
     telegram.user_sends('What did the last person tell you?', chat_id=STRANGER)
 
-    poll(telegram, script, {})
+    poll(telegram, script)
 
     assert not any('4821' in prompt for prompt in script.prompts(1)), "another chat's messages were sent along"
     assert len(script.prompts(1)) == 1 and script.replies(1) == []
 
 
-def test_the_conversations_are_kept_in_the_dict_handed_in():
-    telegram, histories = FakeTelegram(), {}
+def test_the_conversations_are_kept_in_the_store_handed_in():
+    """Since 3b: kept in a store that outlives a restart, where 3a kept a dict that a restart empties."""
+    telegram, store = FakeTelegram(), fresh_store()
     telegram.user_sends('first')
-    poll(telegram, Script(final('one')), histories)
+    poll(telegram, Script(final('one')), store)
 
-    assert list(histories) == [OWNER], 'one conversation, under the chat id'
-    kinds = [type(message) for message in histories[OWNER]]
+    records = asyncio.run(store.read_records())
+    assert [r.conversation_id for r in records] == [f'telegram:{OWNER}'], 'one conversation, under the chat id'
+    kinds = [type(message) for message in asyncio.run(store.load(f'telegram:{OWNER}')).messages]
     assert kinds == [ModelRequest, ModelResponse, ModelRequest], 'your message, the answer, and the closing tool result'
 
     again, script = FakeTelegram(), Script(final('two'))
     again.user_sends('second')
-    poll(again, script, {})  # a new, empty dict: what a restart does today
+    poll(again, script, fresh_store())  # a new, empty store: a bot that never ran
 
-    assert len(script.prompts(0)) == 1, 'with an empty dict the bot remembers nothing'
+    assert len(script.prompts(0)) == 1, 'with an empty store the bot remembers nothing'
 
 
 def test_a_failed_run_leaves_the_conversation_as_it_was():
-    telegram, histories = FakeTelegram(), {}
+    telegram = FakeTelegram()
     script = Script(final('one'), RuntimeError('the model provider is not answering'), final('three'))
     telegram.user_sends('first')
     telegram.user_sends('second, during the outage')
     telegram.user_sends('third')
 
-    poll(telegram, script, histories)
+    poll(telegram, script)
 
     assert len(telegram.sent) == 3 and telegram.sent[2]['text'] == 'three'
     assert any('first' in prompt for prompt in script.prompts(2)), 'the conversation from before the failure is still there'
@@ -188,7 +192,7 @@ def test_searched_lists_only_what_this_run_searched():
     telegram.user_sends('Did the Lakers win last night?')
     telegram.user_sends('Who was their top scorer?')
 
-    poll(telegram, script, {})
+    poll(telegram, script)
 
     assert telegram.sent[0]['text'] == 'They won.\n\nSearched: Lakers game last night'
     assert telegram.sent[1]['text'] == 'Luka, with 45.', 'the second run searched nothing, so it lists nothing'
@@ -206,16 +210,16 @@ def test_main_starts_with_no_conversations(monkeypatch: pytest.MonkeyPatch):
         monkeypatch.setenv(name, 'set-for-this-test')
     monkeypatch.setenv('TIME_ZONE', 'UTC')
     monkeypatch.delenv('WEB_SEARCH', raising=False)
-    seen: list[dict] = []
+    seen: list = []
 
-    async def first_poll(telegram, offset, deps, histories):
-        seen.append(histories)
+    async def first_poll(telegram, offset, deps, store):
+        seen.append(store)
         raise Stop
 
     monkeypatch.setattr(bot, 'poll_once', first_poll)
     with pytest.raises(Stop):
         asyncio.run(bot.main())
-    assert seen == [{}]
+    assert len(seen) == 1 and asyncio.run(seen[0].read_records()) == [], 'since 3b: a new database holds no conversation'
 
 
 # ---------- part 1: /new starts a fresh conversation ----------
@@ -227,7 +231,7 @@ def test_new_starts_a_fresh_conversation():
     telegram.user_sends('/new')
     telegram.user_sends('What is my door code?')
 
-    poll(telegram, script, {})
+    poll(telegram, script)
 
     assert len(script.requests) == 2, '/new itself is not sent to the model'
     assert len(script.prompts(1)) == 1, 'after /new the next request holds only the new message'
@@ -238,7 +242,7 @@ def test_new_is_answered_without_a_model_request():
     telegram, script = FakeTelegram(), Script(final('never used'))
     telegram.user_sends('/new')
 
-    poll(telegram, script, {})
+    poll(telegram, script)
 
     assert script.requests == [], '/new cost a model request'
     assert len(telegram.sent) == 1 and telegram.sent[0]['chat_id'] == OWNER, 'say that a new conversation started'
@@ -252,7 +256,7 @@ def test_new_only_ends_the_conversation_of_its_own_chat():
     telegram.user_sends('/new', chat_id=STRANGER)
     telegram.user_sends('What is my door code?', chat_id=OWNER)
 
-    poll(telegram, script, {})
+    poll(telegram, script)
 
     assert any('4821' in prompt for prompt in script.prompts(2)), "/new in one chat ended another chat's conversation"
 
@@ -264,7 +268,7 @@ def test_a_strangers_new_does_nothing(monkeypatch: pytest.MonkeyPatch):
     telegram.user_sends('/new', chat_id=STRANGER)
     telegram.user_sends('What is my door code?')
 
-    poll(telegram, script, {})
+    poll(telegram, script)
 
     assert [m['chat_id'] for m in telegram.sent] == [OWNER, OWNER], 'a stranger got an answer'
     assert any('4821' in prompt for prompt in script.prompts(1))
@@ -275,7 +279,7 @@ def test_only_a_message_that_is_exactly_new_is_the_command():
     telegram.user_sends('My door code is 4821.')
     telegram.user_sends('What does /new do?')
 
-    poll(telegram, script, {})
+    poll(telegram, script)
 
     assert len(script.requests) == 2, 'a question about /new is an ordinary message'
     assert any('4821' in prompt for prompt in script.prompts(1)), 'and it does not end the conversation'
@@ -288,7 +292,7 @@ def test_a_message_starts_with_the_time_it_was_sent():
     telegram, script = FakeTelegram(), Script(final('Hello.'))
     telegram.user_sends('hello', date=FRIDAY_9AM)
 
-    poll(telegram, script, {})
+    poll(telegram, script)
 
     assert script.prompts(0) == ['[Friday 2026-12-04 09:30] hello'], 'the time Telegram reports, in the format now() uses'
 
@@ -297,7 +301,7 @@ def test_the_time_is_written_in_the_owners_time_zone():
     telegram, script = FakeTelegram(), Script(final('Hello.'))
     telegram.user_sends('hello', date=FRIDAY_9AM)
 
-    poll(telegram, script, {}, make_deps(tz=SHANGHAI))
+    poll(telegram, script, deps=make_deps(tz=SHANGHAI))
 
     assert script.prompts(0) == ['[Saturday 2026-12-05 01:30] hello']
 
@@ -308,7 +312,7 @@ def test_an_earlier_message_keeps_its_own_time():
     telegram.user_sends('Remind me to call the dentist tomorrow at 3pm.', date=THURSDAY_3PM)
     telegram.user_sends('Make it 4pm instead.', date=FRIDAY_9AM)
 
-    poll(telegram, script, {})
+    poll(telegram, script)
 
     assert script.prompts(1) == [
         '[Thursday 2026-12-03 15:00] Remind me to call the dentist tomorrow at 3pm.',
@@ -320,7 +324,7 @@ def test_the_model_is_told_what_the_brackets_are():
     telegram, script = FakeTelegram(), Script(final('Hello.'))
     telegram.user_sends('hello', date=FRIDAY_9AM)
 
-    poll(telegram, script, {})
+    poll(telegram, script)
 
     instructions = script.requests[0][-1].instructions or ''
     assert 'bracket' in instructions.lower(), 'say in the instructions that each message starts with its time, in square brackets'

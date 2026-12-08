@@ -9,3 +9,11 @@ os.environ.setdefault('GOOGLE_API_KEY', 'placeholder-tests-make-no-request')
 from pydantic_ai import models  # noqa: E402
 
 models.ALLOW_MODEL_REQUESTS = False
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def database_in_a_temporary_folder(tmp_path, monkeypatch):
+    """Since episode 3b main() opens a SQLite file: a test that runs main() gets a new one, never the real one."""
+    monkeypatch.setenv('ASSISTANT_DB', str(tmp_path / 'assistant.db'))

@@ -57,3 +57,5 @@ Try “Remind me to call the dentist tomorrow at 3pm.”, then “Make it 4pm in
 **The list lives in memory.** Stop the bot and start it again, and every conversation is gone. Episode 3b keeps them in SQLite. The bot also has no reminders yet: it answers that it set one, and nothing fires until episode 4c.
 
 Since 3a one test of episode 1b has changed: test_every_message_starts_a_fresh_run used to say that the second run is not handed the first one’s messages, which is the behaviour this episode ends. On main it is now test_the_second_run_is_handed_the_first_ones_messages; at the ep01b-start tag it is as it was.
+
+Since 3b two tests of this episode have changed, both about the dict 3b replaces with a SQLite store: test_the_conversations_are_kept_in_the_dict_handed_in is now test_the_conversations_are_kept_in_the_store_handed_in, and test_main_starts_with_no_conversations now checks that main hands poll_once a store with no records. At the ep03a-start tag they are as this page describes.

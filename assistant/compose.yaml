@@ -18,11 +18,18 @@ services:
     env_file:
       - ${ASSISTANT_ENV:?set ASSISTANT_ENV to the path of your settings file}
     restart: unless-stopped
-    # The bot keeps nothing on disk yet (a database arrives with episode 3b), so the container may not write at all.
+    # The container may write nowhere but /data, where the conversations are kept (episode 3b).
+    # The volume outlives the container: a rebuild or a restart forgets nothing. To erase them all:
+    #   docker compose down --volumes
     read_only: true
+    volumes:
+      - conversations:/data
     tmpfs:
       - /tmp
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
+
+volumes:
+  conversations:

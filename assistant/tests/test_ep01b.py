@@ -15,7 +15,7 @@ from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart, User
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 import bot
-from fake_deps import make_deps
+from fake_deps import fresh_store, make_deps
 from fake_telegram import OWNER, STRANGER, FakeTelegram
 
 
@@ -50,7 +50,7 @@ def poll(telegram: FakeTelegram, model: StandIn, offset: int = 0) -> int:
     async def go() -> int:
         async with telegram.client() as client:
             with bot.agent.override(model=FunctionModel(model)):
-                return await bot.poll_once(client, offset, make_deps(), {})  # since 2b: what the tools need; since 3a: no earlier conversation
+                return await bot.poll_once(client, offset, make_deps(), fresh_store())  # since 2b: what the tools need; since 3b: an empty store
 
     return asyncio.run(go())
 
